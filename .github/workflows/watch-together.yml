@@ -4,6 +4,8 @@ on:
   push:
     branches: [main, watch-together]
   workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * 1'
 
 permissions:
   contents: read
@@ -14,6 +16,7 @@ concurrency:
 
 jobs:
   android:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -42,3 +45,27 @@ jobs:
           name: PiliPlus-Watch-Together-Android
           path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
+
+  upstream:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check upstream main for updates and merge conflicts
+        shell: bash
+        run: |
+          git fetch --no-tags https://github.com/bggRGjQaUbCoE/PiliPlus.git refs/heads/main
+          upstream=$(git rev-parse FETCH_HEAD)
+          if git merge-base --is-ancestor "$upstream" HEAD; then
+            echo "PiliPlus main is already integrated." >> "$GITHUB_STEP_SUMMARY"
+          elif git merge-tree --write-tree HEAD "$upstream"; then
+            echo "::notice::New PiliPlus commits are available and merge cleanly."
+            echo "PiliPlus main ($upstream) can be merged without conflicts." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Merging PiliPlus main requires manual conflict resolution."
+            exit 1
+          fi
