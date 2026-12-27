@@ -229,9 +229,7 @@ class _VideoTogetherSettingsPageState extends State<VideoTogetherSettingsPage> {
         title: '房间视频打开方式',
         value: _navigationMode,
         values: _navigationModeOptions,
-        subtitleBuilder: (_, index) => Text(
-          _navigationModeDescription(_navigationModeOptions[index].$1),
-        ),
+        subtitleBuilder: (_, _, mode) => Text(_navigationModeDescription(mode)),
       ),
     );
     if (result != null && mounted) {
