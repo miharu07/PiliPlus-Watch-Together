@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package com.example.piliplus;
+package com.example.pilltogether;
 
 import android.app.PendingIntent;
 import android.app.RemoteAction;
