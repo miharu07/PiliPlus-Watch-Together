@@ -27,7 +27,6 @@ class _VideoTogetherSettingsPageState extends State<VideoTogetherSettingsPage> {
   late bool _syncPlaybackRate;
   late bool _waitForLoading;
   late bool _passwordProtected;
-  late bool _hidePlayerEntryWhenNotInRoom;
   late double _syncThreshold;
 
   @override
@@ -43,8 +42,6 @@ class _VideoTogetherSettingsPageState extends State<VideoTogetherSettingsPage> {
     _syncPlaybackRate = VideoTogetherPreferences.syncPlaybackRate;
     _waitForLoading = VideoTogetherPreferences.waitForLoading;
     _passwordProtected = VideoTogetherPreferences.passwordProtected;
-    _hidePlayerEntryWhenNotInRoom =
-        VideoTogetherPreferences.hidePlayerEntryWhenNotInRoom;
     _syncThreshold = VideoTogetherPreferences.syncThreshold;
   }
 
@@ -95,17 +92,10 @@ class _VideoTogetherSettingsPageState extends State<VideoTogetherSettingsPage> {
           controller: _nicknameController,
           maxLength: 32,
           decoration: const InputDecoration(
-            labelText: '文字消息显示名称',
+            labelText: '游客昵称',
+            helperText: '登录后优先使用 B 站用户名',
             border: OutlineInputBorder(),
           ),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('未加入房间时隐藏'),
-          subtitle: const Text('加入房间后，视频操作栏中的“一起看”入口始终显示'),
-          value: _hidePlayerEntryWhenNotInRoom,
-          onChanged: (value) =>
-              setState(() => _hidePlayerEntryWhenNotInRoom = value),
         ),
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -211,8 +201,6 @@ class _VideoTogetherSettingsPageState extends State<VideoTogetherSettingsPage> {
         VideoTogetherPreferences.waitForLoadingKey: _waitForLoading,
         VideoTogetherPreferences.passwordProtectedKey: _passwordProtected,
         VideoTogetherPreferences.syncThresholdKey: _syncThreshold,
-        VideoTogetherPreferences.hidePlayerEntryWhenNotInRoomKey:
-            _hidePlayerEntryWhenNotInRoom,
       });
       VideoTogetherSession.instance.refreshPreferences();
       SmartDialog.showToast('设置已保存');

@@ -10,7 +10,10 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class VideoTogetherPage extends StatefulWidget {
-  const VideoTogetherPage({super.key});
+  const VideoTogetherPage({super.key, this.embedded = false, this.onOpenSettings});
+
+  final bool embedded;
+  final VoidCallback? onOpenSettings;
 
   @override
   State<VideoTogetherPage> createState() => _VideoTogetherPageState();
@@ -48,25 +51,31 @@ class _VideoTogetherPageState extends State<VideoTogetherPage> {
 
   @override
   Widget build(BuildContext context) {
-    return SimpleScaffold(
-      appBar: AppBar(
-        title: const Text('一起看'),
-        actions: [
-          IconButton(
-            tooltip: 'VideoTogether 设置',
-            onPressed: () => Get.to(() => const VideoTogetherSettingsPage()),
-            icon: const Icon(Icons.settings_outlined),
-          ),
+    final settings = IconButton(
+      tooltip: '一起看设置',
+      onPressed: widget.onOpenSettings ??
+          () => Get.to(() => const VideoTogetherSettingsPage()),
+      icon: const Icon(Icons.settings_outlined),
+    );
+    final content = Obx(
+      () => ListView(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+        children: [
+          if (_session.inRoom) _buildRoom(context) else _buildJoinForm(),
         ],
       ),
-      body: Obx(
-        () => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-          children: [
-            if (_session.inRoom) _buildRoom(context) else _buildJoinForm(),
-          ],
-        ),
-      ),
+    );
+    if (widget.embedded) {
+      return Column(
+        children: [
+          Align(alignment: Alignment.centerRight, child: settings),
+          Expanded(child: content),
+        ],
+      );
+    }
+    return SimpleScaffold(
+      appBar: AppBar(title: const Text('一起看'), actions: [settings]),
+      body: content,
     );
   }
 
@@ -83,7 +92,7 @@ class _VideoTogetherPageState extends State<VideoTogetherPage> {
         const SizedBox(height: 20),
         TextField(
           controller: _roomController,
-          autofocus: true,
+          autofocus: !widget.embedded,
           maxLength: 128,
           decoration: const InputDecoration(
             labelText: '房间名',
@@ -174,7 +183,9 @@ class _VideoTogetherPageState extends State<VideoTogetherPage> {
                 ),
                 const SizedBox(height: 8),
                 Text('连接：${_connectionLabel(_session.connectionState.value)}'),
-                Text('在线成员：${room?.memberCount ?? '-'}'),
+                Text('在线人数：${room?.memberCount ?? '-'}'),
+                if (_session.participants.isNotEmpty)
+                  Text('已识别成员：${_session.participants.values.toSet().join('、')}'),
                 if (room?.videoTitle.isNotEmpty == true)
                   Text('当前视频：${room!.videoTitle}'),
                 if (room?.url.isNotEmpty == true)
@@ -182,6 +193,61 @@ class _VideoTogetherPageState extends State<VideoTogetherPage> {
               ],
             ),
           ),
+        ),
+        const SizedBox(height: 12),
+        Text('房间消息', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Container(
+          constraints: const BoxConstraints(minHeight: 120, maxHeight: 260),
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: _session.messages.isEmpty
+              ? const Center(child: Text('暂无消息'))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(8),
+                  reverse: true,
+                  itemCount: _session.messages.length,
+                  itemBuilder: (_, index) {
+                    final message = _session.messages[_session.messages.length - 1 - index];
+                    return ListTile(
+                      dense: true,
+                      title: Text(message.sender),
+                      subtitle: Text(message.text),
+                      trailing: message.isMine
+                          ? const Icon(Icons.person_outline, size: 18)
+                          : null,
+                    );
+                  },
+                ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _messageController,
+                maxLength: 200,
+                minLines: 1,
+                maxLines: 3,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => _sendMessage(),
+                decoration: const InputDecoration(
+                  labelText: '发送文字消息',
+                  border: OutlineInputBorder(),
+                  counterText: '',
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: '发送',
+              onPressed: _sendMessage,
+              icon: const Icon(Icons.send),
+            ),
+          ],
         ),
         const SizedBox(height: 8),
         Card(
@@ -218,60 +284,6 @@ class _VideoTogetherPageState extends State<VideoTogetherPage> {
           onPressed: _session.leave,
           icon: const Icon(Icons.logout),
           label: const Text('离开房间'),
-        ),
-        const SizedBox(height: 24),
-        Text('房间消息', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        Container(
-          constraints: const BoxConstraints(minHeight: 120, maxHeight: 260),
-          decoration: BoxDecoration(
-            border: Border.all(
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: _session.messages.isEmpty
-              ? const Center(child: Text('暂无消息'))
-              : ListView.builder(
-                  padding: const EdgeInsets.all(8),
-                  itemCount: _session.messages.length,
-                  itemBuilder: (_, index) {
-                    final message = _session.messages[index];
-                    return ListTile(
-                      dense: true,
-                      title: Text(message.sender),
-                      subtitle: Text(message.text),
-                      trailing: message.isMine
-                          ? const Icon(Icons.person_outline, size: 18)
-                          : null,
-                    );
-                  },
-                ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _messageController,
-                maxLength: 200,
-                minLines: 1,
-                maxLines: 3,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => _sendMessage(),
-                decoration: const InputDecoration(
-                  labelText: '发送文字消息',
-                  border: OutlineInputBorder(),
-                  counterText: '',
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: '发送',
-              onPressed: _sendMessage,
-              icon: const Icon(Icons.send),
-            ),
-          ],
         ),
       ],
     );

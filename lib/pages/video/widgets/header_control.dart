@@ -69,12 +69,16 @@ class HeaderControl extends StatefulWidget {
     required this.controller,
     required this.videoDetailCtr,
     required this.heroTag,
+    this.onToggleWatchTogether,
+    this.showWatchTogether = false,
     super.key,
   });
 
   final PlPlayerController controller;
   final VideoDetailController videoDetailCtr;
   final String heroTag;
+  final VoidCallback? onToggleWatchTogether;
+  final bool showWatchTogether;
 
   @override
   State<HeaderControl> createState() => HeaderControlState();
@@ -264,6 +268,19 @@ class HeaderControlState extends State<HeaderControl>
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 14),
               children: [
+                if (!isFileSource && widget.onToggleWatchTogether != null)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.groups_outlined, size: 20),
+                    title: Text(
+                      widget.showWatchTogether ? '隐藏一起看' : '开启一起看',
+                      style: titleStyle,
+                    ),
+                    onTap: () {
+                      Get.back();
+                      widget.onToggleWatchTogether?.call();
+                    },
+                  ),
                 ListTile(
                   dense: true,
                   onTap: () {

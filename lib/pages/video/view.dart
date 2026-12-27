@@ -55,6 +55,8 @@ import 'package:PiliPlus/pages/video/widgets/video_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/video_layout_builder.dart';
 import 'package:PiliPlus/pages/video/widgets/video_layout_constraints.dart';
 import 'package:PiliPlus/pages/video/widgets/video_layout_v.dart';
+import 'package:PiliPlus/pages/video_together/settings_view.dart';
+import 'package:PiliPlus/pages/video_together/view.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
@@ -398,10 +400,49 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     super.dispose();
   }
 
+  RxBool get _showWatchTogether => VideoTogetherSession.instance.playerPanelVisible;
+  bool _openingWatchTogetherSettings = false;
+  bool _watchTogetherSettingsCoveredVideo = false;
+
+  void _toggleWatchTogether() {
+    final show = !_showWatchTogether.value;
+    _showWatchTogether.value = show;
+    if (show && isFullScreen) {
+      plPlayerController?.triggerFullScreen(status: false);
+    }
+    if (show) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_showWatchTogether.value) return;
+        final tabs = videoDetailController.tabCtr;
+        final index = _shouldShowSeasonPanel ? tabs.length - 2 : tabs.length - 1;
+        if (index >= 0) tabs.animateTo(index);
+      });
+    }
+  }
+
+  Future<void> _openWatchTogetherSettings() async {
+    if (_openingWatchTogetherSettings) return;
+    _openingWatchTogetherSettings = true;
+    try {
+      await Get.to(() => const VideoTogetherSettingsPage());
+    } finally {
+      _openingWatchTogetherSettings = false;
+    }
+  }
+
+  Widget _watchTogetherPanel() => VideoTogetherPage(
+    embedded: true,
+    onOpenSettings: _openWatchTogetherSettings,
+  );
+
   @override
   // 离开当前页面时
   void didPushNext() {
     super.didPushNext();
+    if (_openingWatchTogetherSettings) {
+      _watchTogetherSettingsCoveredVideo = true;
+      return;
+    }
     isShowing = false;
 
     removeObserverMobile(this);
@@ -433,6 +474,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   // 返回当前页面时
   void didPopNext() {
     super.didPopNext();
+    if (_watchTogetherSettingsCoveredVideo) {
+      _watchTogetherSettingsCoveredVideo = false;
+      return;
+    }
 
     if (videoDetailController.plPlayerController.isCloseAll) {
       return;
@@ -596,6 +641,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                     videoIntro(needCtr: false, expandable: true),
                     if (videoDetailController.showReply)
                       videoReplyPanel(isNested: true),
+                    if (_showWatchTogether.value) _watchTogetherPanel(),
                     if (shouldShowSeasonPanel) seasonPanel,
                   ],
                 ),
@@ -806,9 +852,14 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         shadows: shadows,
       ),
       itemBuilder: (BuildContext context) => <PopupMenuEntry>[
+        if (!videoDetailController.isFileSource)
+          PopupMenuItem(
+            onTap: _toggleWatchTogether,
+            child: Text(_showWatchTogether.value ? '隐藏一起看' : '开启一起看'),
+          ),
         PopupMenuItem(
           onTap: introController.viewLater,
-          child: const Text('稍后再看'),
+          child: const Text('添加至「稍后再看」'),
         ),
         if (videoDetailController.epId == null)
           PopupMenuItem(
@@ -855,42 +906,80 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         (videoDetailController.horizontalScreen || isPortrait),
     onPopInvokedWithResult:
         videoDetailController.plPlayerController.onPopInvokedWithResult,
-    child: Obx(
-      () =>
-          !videoDetailController.videoState.value ||
-              !videoDetailController.autoPlay ||
-              plPlayerController?.videoController == null
-          ? const SizedBox.shrink()
-          : PLVideoPlayer(
-              plPlayerController: plPlayerController!,
-              videoDetailController: videoDetailController,
-              introController: introController,
-              toolbarAnimCtr: videoDetailController.toolbarAnimCtr,
-              headerControl: HeaderControl(
-                controller: videoDetailController.plPlayerController,
-                videoDetailCtr: videoDetailController,
-                heroTag: heroTag,
-              ),
-              danmuWidget: isPipMode && pipNoDanmaku
-                  ? null
-                  : Obx(
-                      () => AnimatedOpacity(
-                        opacity: plPlayerController!.enableShowDanmaku.value
-                            ? plPlayerController!.danmakuOpacity.value
-                            : 0,
-                        duration: const Duration(milliseconds: 100),
-                        child: PlDanmaku(
-                          isPipMode: isPipMode,
-                          cid: videoDetailController.cid.value,
-                          playerController: plPlayerController!,
-                          isFullScreen: plPlayerController!.isFullScreen.value,
-                          isFileSource: videoDetailController.isFileSource,
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        Obx(
+          () =>
+              !videoDetailController.videoState.value ||
+                  !videoDetailController.autoPlay ||
+                  plPlayerController?.videoController == null
+              ? const SizedBox.shrink()
+              : PLVideoPlayer(
+                  plPlayerController: plPlayerController!,
+                  videoDetailController: videoDetailController,
+                  introController: introController,
+                  toolbarAnimCtr: videoDetailController.toolbarAnimCtr,
+                  headerControl: HeaderControl(
+                    controller: videoDetailController.plPlayerController,
+                    videoDetailCtr: videoDetailController,
+                    heroTag: heroTag,
+                    onToggleWatchTogether: _toggleWatchTogether,
+                    showWatchTogether: _showWatchTogether.value,
+                  ),
+                  danmuWidget: isPipMode && pipNoDanmaku
+                      ? null
+                      : Obx(
+                          () => AnimatedOpacity(
+                            opacity: plPlayerController!.enableShowDanmaku.value
+                                ? plPlayerController!.danmakuOpacity.value
+                                : 0,
+                            duration: const Duration(milliseconds: 100),
+                            child: PlDanmaku(
+                              isPipMode: isPipMode,
+                              cid: videoDetailController.cid.value,
+                              playerController: plPlayerController!,
+                              isFullScreen: plPlayerController!.isFullScreen.value,
+                              isFileSource: videoDetailController.isFileSource,
+                            ),
+                          ),
                         ),
+                  showEpisodes: showEpisodes,
+                  showViewPoints: showViewPoints,
+                ),
+        ),
+        if (!isPipMode)
+          Positioned(
+            top: 48,
+            left: 12,
+            right: 12,
+            child: IgnorePointer(
+              child: Obx(() {
+                if (!_showWatchTogether.value) return const SizedBox.shrink();
+                final activity = VideoTogetherSession.instance.latestActivity.value;
+                if (activity == null) return const SizedBox.shrink();
+                return Align(
+                  alignment: Alignment.topCenter,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      child: Text(
+                        '${activity.sender} ${activity.text}',
+                        style: const TextStyle(color: Colors.white, fontSize: 13),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-              showEpisodes: showEpisodes,
-              showViewPoints: showViewPoints,
+                  ),
+                );
+              }),
             ),
+          ),
+      ],
     ),
   );
 
@@ -930,31 +1019,35 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
     return Obx(
       () {
+        final panelLayout = _showWatchTogether.value &&
+                (layoutType == .HLV || layoutType == .HLH)
+            ? VideoLayoutType.SH
+            : layoutType;
         final shouldShowSeasonPanel = _shouldShowSeasonPanel;
         return VideoLayout(
-          layoutType: layoutType,
+          layoutType: panelLayout,
           appBar: removeAppBar(isFullScreen) ? null : appBar,
           player: videoPlayer(),
           body: MiniScaffold(
             key: videoDetailController.childKey,
             body: ScaffoldLayout(
               appBar: buildTabBar(
-                introText: switch (layoutType) {
+                introText: switch (panelLayout) {
                   .HLH => '相关视频',
                   _ => null,
                 },
-                showIntro: switch (layoutType) {
+                showIntro: switch (panelLayout) {
                   .HLV => false,
                   .HLH => videoDetailController.isFileSource ? true : showIntro,
                   _ => true,
                 },
-                needIndicator: switch (layoutType) {
-                  .HS => false,
+                needIndicator: switch (panelLayout) {
+                  .HS => _showWatchTogether.value,
                   _ => true,
                 },
                 shouldShowSeasonPanel: shouldShowSeasonPanel,
               ),
-              body: layoutType == .HS
+              body: layoutType == .HS && !_showWatchTogether.value
                   ? Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -967,7 +1060,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                   : tabBarView(
                       controller: videoDetailController.tabCtr,
                       children: [
-                        ?switch (layoutType) {
+                        ?switch (panelLayout) {
                           .HLH =>
                             videoDetailController.isFileSource
                                 ? localIntroPanel()
@@ -989,9 +1082,11 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                                   )
                                 : null,
                           .SH || .SV => videoIntro(expandable: true),
-                          .HS || .HLV || .V => null,
+                          .HS => _showWatchTogether.value ? videoIntro(expandable: true) : null,
+                          .HLV || .V => null,
                         },
                         if (videoDetailController.showReply) videoReplyPanel(),
+                        if (_showWatchTogether.value) _watchTogetherPanel(),
                         if (shouldShowSeasonPanel) seasonPanel,
                       ],
                     ),
@@ -1000,7 +1095,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           padding: padding,
           isPortrait: isPortrait,
           isFullScreen: isFullScreen || isPipMode,
-          intro: switch (layoutType) {
+          intro: switch (panelLayout) {
             .HLH => videoIntro(
               needRelated: false,
               needCtr: false,
@@ -1061,16 +1156,18 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       if (showIntro)
         videoDetailController.isFileSource ? '离线视频' : introText ?? '简介',
       if (videoDetailController.showReply) '评论',
+      if (_showWatchTogether.value) '一起看',
       if (shouldShowSeasonPanel) '播放列表',
     ];
     if (videoDetailController.tabCtr.length != tabs.length) {
+      final previousTab = videoDetailController.tabCtr.index;
       videoDetailController.tabCtr.dispose();
       videoDetailController.tabCtr = TabController(
         vsync: videoDetailController,
         length: tabs.length,
         initialIndex: tabs.isEmpty
             ? 0
-            : videoDetailController.tabCtr.index.clamp(0, tabs.length - 1),
+            : previousTab.clamp(0, tabs.length - 1),
       );
     }
 

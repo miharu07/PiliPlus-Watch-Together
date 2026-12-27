@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:PiliPlus/services/video_together/client.dart';
 import 'package:PiliPlus/services/video_together/models.dart';
@@ -7,7 +8,9 @@ import 'package:PiliPlus/services/video_together/playback.dart';
 import 'package:PiliPlus/services/video_together/preferences.dart';
 import 'package:PiliPlus/services/video_together/protocol.dart';
 import 'package:PiliPlus/services/video_together/recovery.dart';
+import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
@@ -23,8 +26,13 @@ final class VideoTogetherSession with WidgetsBindingObserver {
   final room = Rxn<VideoTogetherRoom>();
   final errorMessage = RxnString();
   final isBusy = false.obs;
+  final playerPanelVisible = false.obs;
   final isControlling = false.obs;
   final messages = <VideoTogetherTextMessage>[].obs;
+  final latestActivity = Rxn<VideoTogetherTextMessage>();
+  Timer? _activityTimer;
+  final participants = <String, String>{}.obs;
+  static const _presencePrefix = '[PiliPlus:presence:1]';
   final preferenceRevision = 0.obs;
 
   VideoTogetherClient? _client;
@@ -177,7 +185,13 @@ final class VideoTogetherSession with WidgetsBindingObserver {
 
   String _buildMessageSender() {
     final nickname = VideoTogetherPreferences.nickname.trim();
-    return nickname.isEmpty ? 'PiliPlus 用户' : nickname;
+    final accountName = Accounts.main.isLogin
+        ? Pref.userInfoCache?.uname?.trim()
+        : null;
+    if (accountName != null && accountName.isNotEmpty) return accountName;
+    return nickname.isEmpty || nickname == 'PiliPlus 用户'
+        ? '游客 ${_memberUserId.substring(0, 4)}'
+        : nickname;
   }
 
   void bindPlayback(VideoTogetherPlayback playback, VideoTogetherMedia media) {
@@ -275,6 +289,7 @@ final class VideoTogetherSession with WidgetsBindingObserver {
       if (!_canRun(generation)) return;
       _sessionReady = true;
       connectionState.value = VideoTogetherConnectionState.connected;
+      _sendPresence('join');
       _capturePlaybackSnapshot();
       _timer = Timer.periodic(
         const Duration(milliseconds: 400),
@@ -302,6 +317,7 @@ final class VideoTogetherSession with WidgetsBindingObserver {
   }
 
   Future<void> _leave({required bool clearError}) async {
+    if (_sessionReady) _sendPresence('leave');
     _running = false;
     _sessionReady = false;
     _cancelPendingNavigation();
@@ -331,6 +347,9 @@ final class VideoTogetherSession with WidgetsBindingObserver {
     connectionState.value = VideoTogetherConnectionState.disconnected;
     room.value = null;
     messages.clear();
+    participants.clear();
+    _activityTimer?.cancel();
+    latestActivity.value = null;
     _roomName = '';
     _password = '';
     _server = '';
@@ -363,6 +382,9 @@ final class VideoTogetherSession with WidgetsBindingObserver {
   Future<void> sendTextMessage(String value) async {
     final text = value.trim();
     if (text.isEmpty) return;
+    if (text.startsWith(_presencePrefix)) {
+      throw ArgumentError('消息开头使用了保留标记');
+    }
     final client = _client;
     if (client == null || !client.isConnected) {
       throw StateError('尚未连接 VideoTogether 服务器');
@@ -460,16 +482,78 @@ final class VideoTogetherSession with WidgetsBindingObserver {
     }
   }
 
+  void _sendPresence(String action) {
+    if (_memberUserId.isEmpty || _messageSender.isEmpty) return;
+    final id = _memberUserId.split(':').first;
+    if (action == 'join') participants[id] = _messageSender;
+    _sendActivity(_presencePrefix + jsonEncode([action, id]));
+  }
+
+  void _sendActivity(String text) {
+    final client = _client;
+    if (client == null || !client.isConnected) return;
+    try {
+      client.sendTextMessage(sender: _messageSender, text: text);
+    } catch (_) {
+      // Chat delivery must not interrupt playback synchronization.
+    }
+  }
+
+  void _receivePresence(String sender, String text) {
+    if (sender.trim().isEmpty || text.length > 256) return;
+    final Object? payload;
+    try {
+      payload = jsonDecode(text.substring(_presencePrefix.length));
+    } on FormatException {
+      return;
+    }
+    if (payload case [final String action, final String id]) {
+      if (id == _memberUserId.split(':').first || id.length != 36) return;
+      if (action == 'leave') {
+        if (participants[id] == sender) {
+          participants.remove(id);
+          _appendMessage(sender, '离开了房间');
+        }
+      } else if (action == 'join' || action == 'present') {
+        if (!participants.containsKey(id) && participants.length >= 100) return;
+        final isNew = !participants.containsKey(id);
+        participants[id] = sender;
+        if (action == 'join' && isNew) {
+          _appendMessage(sender, '加入了房间');
+          _sendPresence('present');
+        }
+      }
+    }
+  }
+
   void _onTextMessage(String sender, String text) {
     if (text.isEmpty) return;
-    messages.add(
-      VideoTogetherTextMessage(
-        sender: sender.trim().isEmpty ? '匿名用户' : sender.trim(),
-        text: text,
-        receivedAt: DateTime.now(),
-        isMine: sender == _messageSender,
-      ),
+    if (text.startsWith(_presencePrefix)) {
+      _receivePresence(sender, text);
+      return;
+    }
+    _appendMessage(sender, text);
+  }
+
+  void _appendMessage(String sender, String text) {
+    final message = VideoTogetherTextMessage(
+      sender: sender.trim().isEmpty ? '匿名用户' : sender.trim(),
+      text: text,
+      receivedAt: DateTime.now(),
+      isMine: sender == _messageSender,
     );
+    messages.add(message);
+    if (text == '加入了房间' ||
+        text == '离开了房间' ||
+        text == '暂停了播放' ||
+        text == '继续了播放' ||
+        text.startsWith('将进度调整到 ')) {
+      _activityTimer?.cancel();
+      latestActivity.value = message;
+      _activityTimer = Timer(const Duration(seconds: 4), () {
+        latestActivity.value = null;
+      });
+    }
     if (messages.length > 100) messages.removeRange(0, messages.length - 100);
   }
 
@@ -670,7 +754,21 @@ final class VideoTogetherSession with WidgetsBindingObserver {
           isControlling.value = true;
           _hasHeldControl = true;
         }
+        final previous = _lastPlaybackSnapshot;
         await _sendRoomUpdate(generation);
+        if (hasLocalPlaybackChange && previous != null) {
+          final elapsed = snapshot.capturedAt - previous.capturedAt;
+          final expected = previous.positionSeconds +
+              (previous.isPlaying ? elapsed * previous.playbackRate : 0);
+          if ((snapshot.positionSeconds - expected).abs() >= 0.75) {
+            final time = Duration(seconds: snapshot.positionSeconds.round());
+            final timestamp = time.toString().split('.').first;
+            _sendActivity('将进度调整到 $timestamp');
+          }
+          if (previous.isPlaying != snapshot.isPlaying) {
+            _sendActivity(snapshot.isPlaying ? '继续了播放' : '暂停了播放');
+          }
+        }
         if (_localMediaChangeRevision == localMediaChangeRevision) {
           _pendingLocalMediaChange = false;
         }
@@ -844,6 +942,7 @@ final class VideoTogetherSession with WidgetsBindingObserver {
       }
       _reconnectBackoff.reset();
       connectionState.value = VideoTogetherConnectionState.connected;
+      _sendPresence('join');
       if (errorMessage.value?.startsWith('播放器恢复失败：') != true) {
         errorMessage.value = null;
       }
