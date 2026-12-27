@@ -1,0 +1,44 @@
+name: Watch Together Android
+
+on:
+  push:
+    branches: [main, watch-together]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch-together-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            android/*.gradle*
+            android/**/gradle-wrapper.properties
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: pubspec.yaml
+      - name: Apply upstream Flutter patches and resolve dependencies
+        shell: pwsh
+        run: lib/scripts/patch.ps1 android
+      - name: Test VideoTogether
+        run: flutter test --no-pub test/services/video_together
+      - name: Build APKs
+        run: flutter build apk --release --split-per-abi --android-project-arg dev=1 --no-pub
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PiliPlus-Watch-Together-Android
+          path: build/app/outputs/flutter-apk/app-*-release.apk
+          if-no-files-found: error

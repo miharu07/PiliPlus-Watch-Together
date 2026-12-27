@@ -10,6 +10,7 @@ import 'package:PiliPlus/pages/login/controller.dart';
 import 'package:PiliPlus/pages/setting/common_setting.dart';
 import 'package:PiliPlus/pages/setting/setting_layout.dart';
 import 'package:PiliPlus/pages/setting/widgets/multi_select_dialog.dart';
+import 'package:PiliPlus/pages/video_together/settings_view.dart';
 import 'package:PiliPlus/pages/webdav/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
@@ -91,6 +92,11 @@ class _SettingPageState extends State<SettingPage> {
       icon: Icon(Icons.extension_outlined),
     ),
     _SettingsModel(
+      type: .videoTogetherSetting,
+      subtitle: '服务器、自动跳转、播放同步、等待缓冲等',
+      icon: Icon(Icons.groups_2_outlined),
+    ),
+    _SettingsModel(
       type: .webdavSetting,
       icon: Icon(MdiIcons.databaseCogOutline),
     ),
@@ -118,6 +124,9 @@ class _SettingPageState extends State<SettingPage> {
           right: _isPortrait
               ? null
               : switch (_type) {
+                  .videoTogetherSetting => const VideoTogetherSettingsPage(
+                    showAppBar: false,
+                  ),
                   .webdavSetting => const WebDavSettingPage(showAppBar: false),
                   .about => const AboutPage(showAppBar: false),
                   _ => CommonSetting(settingType: _type, showAppBar: false),
@@ -137,6 +146,7 @@ class _SettingPageState extends State<SettingPage> {
     if (_isPortrait) {
       Get.to(
         () => switch (type) {
+          .videoTogetherSetting => const VideoTogetherSettingsPage(),
           .webdavSetting => const WebDavSettingPage(),
           .about => const AboutPage(),
           _ => CommonSetting(settingType: type),
