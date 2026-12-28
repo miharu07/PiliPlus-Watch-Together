@@ -43,10 +43,10 @@ jobs:
       - name: Test VideoTogether
         run: flutter test --no-pub test/services/video_together
       - name: Build APKs
-        run: flutter build apk --release --split-per-abi --android-project-arg dev=1 --no-pub
+        run: flutter build apk --release --split-per-abi --no-pub
       - uses: actions/upload-artifact@v7
         with:
-          name: PiliPlus-Watch-Together-Android
+          name: PillTogether-Android
           path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
 
